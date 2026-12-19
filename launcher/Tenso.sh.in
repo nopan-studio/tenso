@@ -1,0 +1,71 @@
+#!/bin/sh
+# Name: Tenso
+# Author: Tenso
+# Icon: data:image/png;base64,@@ICON@@
+
+# Tenso (転送) - Wi-Fi book transfer with an on-device Start/Stop screen.
+# Install: this file (+ Tenso.sh.sdr/) -> /mnt/us/documents/   tenso/ folder -> /mnt/us/tenso/
+
+DIR=/mnt/us/tenso
+SELF=/mnt/us/documents/Tenso.sh
+
+# Detach from the library's script launcher, otherwise it can bring the home screen back over us
+if [ "$1" != "--detached" ]; then
+    if command -v setsid > /dev/null 2>&1; then
+        setsid sh "$SELF" --detached > /dev/null 2>&1 < /dev/null &
+    else
+        nohup sh "$SELF" --detached > /dev/null 2>&1 < /dev/null &
+    fi
+    exit 0
+fi
+sleep 2 # let the launcher finish and return to the home screen first
+
+export TENSO_DIR=$DIR TENSO_BOOKS=/mnt/us
+case "$(uname -m)" in
+    aarch64|arm64) BIN=$DIR/tenso-arm64 ;;
+    *)             BIN=$DIR/tenso-arm ;;
+esac
+mkdir -p "$DIR"
+chmod +x "$BIN" 2>/dev/null
+LOG=$DIR/launcher.log
+echo "$(date) launching $BIN" > "$LOG"
+[ -x "$BIN" ] || { echo "missing $BIN" >> "$LOG"; exit 1; }
+
+restore_ui() {
+    kill -9 "$GUI_PID" 2>/dev/null
+    lipc-set-prop com.lab126.appmgrd start app://com.lab126.booklet.home 2>/dev/null
+    /sbin/start statusbar 2>/dev/null
+    start statusbar 2>/dev/null
+    xrefresh 2>/dev/null
+}
+
+stop statusbar >/dev/null 2>&1
+/sbin/stop statusbar >/dev/null 2>&1
+# a blank webview app in front keeps the home screen from drawing over us
+lipc-set-prop com.lab126.appmgrd start "app://com.lab126.webview/?url=x"
+for i in $(seq 1 15); do
+    [ "$(lipc-get-prop com.lab126.appmgrd activeApp 2>/dev/null)" = "com.lab126.webview" ] && break
+    sleep 1
+done
+sleep 2
+
+echo "activeApp=$(lipc-get-prop com.lab126.appmgrd activeApp 2>/dev/null)" >> "$LOG"
+nohup "$BIN" gui < /dev/null >> "$LOG" 2>&1 &
+GUI_PID=$!
+sleep 1
+if ! kill -0 "$GUI_PID" 2>/dev/null; then
+    echo "GUI failed to start (see $DIR/gui.log)" >> "$LOG"
+    restore_ui
+    exit 1
+fi
+
+# leave the app when the screensaver kicks in or USB is plugged in
+( lipc-wait-event -m com.lab126.powerd "*" 2>/dev/null | while read -r ev; do
+    case "$ev" in goingToScreenSaver*|usbConfigured*) kill -9 "$GUI_PID" 2>/dev/null; break ;; esac
+  done ) &
+WATCH=$!
+
+wait "$GUI_PID"
+echo "gui exited with status $?" >> "$LOG"
+kill "$WATCH" 2>/dev/null
+restore_ui

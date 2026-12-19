@@ -1,0 +1,6 @@
+dist/
+Tenso-*.zip
+art/__pycache__/
+art/mark.b64
+*.pyc
+.DS_Store
