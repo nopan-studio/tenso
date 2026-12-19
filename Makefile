@@ -1,5 +1,5 @@
 # Tenso build. Needs Go 1.22+ and (for `package`/`art`) Python 3 with Pillow and numpy.
-VERSION := 1.1
+VERSION := 0.0.1
 GOFLAGS := CGO_ENABLED=0 GOOS=linux
 LDFLAGS := -ldflags="-s -w"
 

@@ -143,6 +143,7 @@ type fbDisplay struct {
 	bpp     int // bytes per pixel
 	variant int // 0 unknown, 1..4 variants, -1 none works
 	rot180  bool
+	shown   int // frames pushed so far, only used to limit logging
 }
 
 func ioctl(fd, req uintptr, arg unsafe.Pointer) syscall.Errno {
@@ -180,6 +181,8 @@ func openFB() (*fbDisplay, error) {
 		return nil, fmt.Errorf("mmap fb0: %v", err)
 	}
 	d.rot180 = launchFlipped()
+	log.Printf("fb0: %dx%d virtual %dx%d offset %d,%d %d bpp stride %d smem_len %d grayscale=%d nonstd=%d rotate=%d flipped=%v",
+		d.w, d.h, v.xresV, v.yresV, v.xoff, v.yoff, v.bpp, d.stride, x.smemLen, v.grayscale, v.nonstd, v.rotate, d.rot180)
 	return d, nil
 }
 
@@ -218,7 +221,8 @@ func (d *fbDisplay) Close() {
 	d.f.Close()
 }
 
-func (d *fbDisplay) Show(img *image.Gray, flash bool) error {
+// paint copies the image into the mapped framebuffer, rotated if the launch orientation is flipped.
+func (d *fbDisplay) paint(img *image.Gray) {
 	for y := 0; y < d.h; y++ {
 		sy := y
 		if d.rot180 {
@@ -239,11 +243,16 @@ func (d *fbDisplay) Show(img *image.Gray, flash bool) error {
 			}
 		}
 	}
+}
+
+func (d *fbDisplay) Show(img *image.Gray, flash bool) error {
+	d.paint(img)
 	rect := updRect{0, 0, uint32(d.w), uint32(d.h)}
 	wf, mode := uint32(waveAuto), uint32(modePartial)
 	if flash {
 		wf, mode = waveGC16, modeFull
 	}
+	d.shown++
 	if d.variant == 0 {
 		for v := 1; v <= 4; v++ {
 			if d.send(v, rect, wf, mode) {
@@ -256,13 +265,16 @@ func (d *fbDisplay) Show(img *image.Gray, flash bool) error {
 			d.variant = -1
 		}
 	} else if d.variant > 0 {
-		d.send(d.variant, rect, wf, mode)
+		ok, e := d.sendErr(d.variant, rect, wf, mode)
+		if !ok || d.shown <= 3 {
+			log.Printf("frame %d: variant %d flash=%v -> %v (ok=%v)", d.shown, d.variant, flash, e, ok)
+		}
 	}
 	if d.variant < 0 {
 		return fmt.Errorf("no EPDC update ioctl variant was accepted")
 	}
-	marker := [2]uint32{1, 0}
-	ioctl(d.f.Fd(), mxcfbWaitComplete, unsafe.Pointer(&marker[0])) // best effort
+	// Deliberately no MXCFB_WAIT_FOR_UPDATE_COMPLETE here: the backend we follow only calls it before
+	// suspending, and a wait that never returns would freeze the whole GUI after its first frame.
 	return nil
 }
 

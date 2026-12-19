@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Creates dist/documents/Tenso.sh (with the cover embedded as the library icon)
+"""Creates dist/documents/Tenso.sh and Tenso-Test.sh (the e-ink self-test; with the cover embedded as the library icon)
 and dist/documents/Tenso.sh.sdr/icon.png from launcher/Tenso.sh.in + assets/brand/Tenso-cover.png."""
 import base64, io, os, sys
 from PIL import Image
@@ -16,7 +16,8 @@ docs = os.path.join(out, "documents")
 sdr = os.path.join(docs, "Tenso.sh.sdr")
 os.makedirs(sdr, exist_ok=True)
 tpl = open(os.path.join(root, "launcher/Tenso.sh.in")).read()
-with open(os.path.join(docs, "Tenso.sh"), "w", newline="\n") as f:
-    f.write(tpl.replace("@@ICON@@", icon))
+for fname, name, mode in (("Tenso.sh", "Tenso", "gui"), ("Tenso-Test.sh", "Tenso Test", "fbtest")):
+    with open(os.path.join(docs, fname), "w", newline="\n") as f:
+        f.write(tpl.replace("@@ICON@@", icon).replace("@@NAME@@", name).replace("@@FILE@@", fname).replace("@@MODE@@", mode))
 cover.save(os.path.join(sdr, "icon.png"))
 print("launcher written to", docs)

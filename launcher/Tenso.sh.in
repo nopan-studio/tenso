@@ -1,5 +1,5 @@
 #!/bin/sh
-# Name: Tenso
+# Name: @@NAME@@
 # Author: Tenso
 # Icon: data:image/png;base64,@@ICON@@
 
@@ -7,7 +7,8 @@
 # Install: this file (+ Tenso.sh.sdr/) -> /mnt/us/documents/   tenso/ folder -> /mnt/us/tenso/
 
 DIR=/mnt/us/tenso
-SELF=/mnt/us/documents/Tenso.sh
+SELF=/mnt/us/documents/@@FILE@@
+MODE=@@MODE@@ # gui = the app, fbtest = e-ink self-test (writes tenso/fbtest.log)
 
 # Detach from the library's script launcher, otherwise it can bring the home screen back over us
 if [ "$1" != "--detached" ]; then
@@ -21,18 +22,26 @@ fi
 sleep 2 # let the launcher finish and return to the home screen first
 
 export TENSO_DIR=$DIR TENSO_BOOKS=/mnt/us
-case "$(uname -m)" in
-    aarch64|arm64) BIN=$DIR/tenso-arm64 ;;
-    *)             BIN=$DIR/tenso-arm ;;
-esac
+# The 32-bit ARM build runs on every Kindle (32-bit userland, also under a 64-bit kernel);
+# the arm64 build is only a fallback for a device that cannot execute it.
+BIN=$DIR/tenso-arm
 mkdir -p "$DIR"
-chmod +x "$BIN" 2>/dev/null
+chmod +x "$BIN" "$DIR/tenso-arm64" 2>/dev/null
 LOG=$DIR/launcher.log
-echo "$(date) launching $BIN" > "$LOG"
+echo "$(date) $MODE: launching $BIN" > "$LOG"
+uname -a >> "$LOG" 2>&1
 [ -x "$BIN" ] || { echo "missing $BIN" >> "$LOG"; exit 1; }
+"$BIN" status > /dev/null 2>&1
+RC=$?
+if [ "$RC" = 126 ] || [ "$RC" = 127 ]; then
+    echo "$BIN cannot run (exit $RC), trying tenso-arm64" >> "$LOG"
+    BIN=$DIR/tenso-arm64
+fi
 
 restore_ui() {
     kill -9 "$GUI_PID" 2>/dev/null
+    # every way out of the app (Library button, power button, USB) ends here: take the server down with it
+    [ "$MODE" = gui ] && "$BIN" stop >> "$LOG" 2>&1
     lipc-set-prop com.lab126.appmgrd start app://com.lab126.booklet.home 2>/dev/null
     /sbin/start statusbar 2>/dev/null
     start statusbar 2>/dev/null
@@ -50,8 +59,11 @@ done
 sleep 2
 
 echo "activeApp=$(lipc-get-prop com.lab126.appmgrd activeApp 2>/dev/null)" >> "$LOG"
-nohup "$BIN" gui < /dev/null >> "$LOG" 2>&1 &
+nohup "$BIN" $MODE < /dev/null >> "$LOG" 2>&1 &
 GUI_PID=$!
+# record who owns the screen shortly after we draw, in case something paints over us
+( for t in 3 5 12; do sleep "$t"; echo "$(date +%T) activeApp=$(lipc-get-prop com.lab126.appmgrd activeApp 2>/dev/null)" >> "$LOG"; done ) &
+PROBE=$!
 sleep 1
 if ! kill -0 "$GUI_PID" 2>/dev/null; then
     echo "GUI failed to start (see $DIR/gui.log)" >> "$LOG"
@@ -67,5 +79,5 @@ WATCH=$!
 
 wait "$GUI_PID"
 echo "gui exited with status $?" >> "$LOG"
-kill "$WATCH" 2>/dev/null
+kill "$WATCH" "$PROBE" 2>/dev/null
 restore_ui

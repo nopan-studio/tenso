@@ -16,6 +16,8 @@ func main() {
 		runServe(args)
 	case "gui":
 		os.Exit(runGUI())
+	case "fbtest":
+		os.Exit(runFBTest())
 	case "start": // headless: prints "ip port pin"
 		st, err := startServer()
 		if err != nil {
@@ -33,7 +35,7 @@ func main() {
 		}
 		fmt.Printf("%s %d %s\n", st.IP, st.Port, st.PIN)
 	default:
-		fmt.Fprintln(os.Stderr, "usage: tenso [serve|gui|start|stop|status]")
+		fmt.Fprintln(os.Stderr, "usage: tenso [serve|gui|fbtest|start|stop|status]")
 		os.Exit(2)
 	}
 }
